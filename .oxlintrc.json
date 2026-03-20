@@ -1,0 +1,50 @@
+{
+  "ignorePatterns": ["dist/*", "node_modules/*", "src/assets/*"],
+  "plugins": ["typescript", "vue", "jsdoc"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn",
+    "style": "off",
+    "pedantic": "off",
+    "perf": "warn"
+  },
+  "rules": {
+    "no-console": "off",
+    "no-debugger": "error",
+    "no-process-exit": "off",
+    "eqeqeq": ["error", "always"],
+    "no-unused-vars": [
+      "warn",
+      {
+        "args": "after-used",
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "caughtErrorsIgnorePattern": "^err$"
+      }
+    ],
+    "eslint/no-await-in-loop": "off",
+    "jsdoc/check-property-names": "warn",
+    "jsdoc/check-tag-names": [
+      "error",
+      {
+        "definedTags": ["swagger"]
+      }
+    ],
+    "jsdoc/implements-on-classes": "error",
+    "jsdoc/no-defaults": "off",
+    "jsdoc/require-property": "warn",
+    "jsdoc/require-property-description": "warn",
+    "jsdoc/require-property-name": "warn",
+    "jsdoc/require-property-type": "error",
+    "jsdoc/require-yields": "warn",
+    "jsdoc/check-access": "error",
+    "jsdoc/empty-tags": "error",
+    "jsdoc/require-param": "warn",
+    "jsdoc/require-param-description": "off",
+    "jsdoc/require-param-name": "warn",
+    "jsdoc/require-param-type": "off",
+    "jsdoc/require-returns": "off",
+    "jsdoc/require-returns-description": "off",
+    "jsdoc/require-returns-type": "off"
+  }
+}
