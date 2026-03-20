@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue';
 import { H5Pro } from '../utils/h5Process/h5Pro';
-import type { NcProInfoSimp, NcDataset, NcAttrInfo } from '../utils/h5Process/types';
+import type { NcProInfoSimp, NcDataset, NcAttrInfo, DsProCateInfo } from '../utils/h5Process/types';
 
 const h5Pro = new H5Pro();
 const isDragging = ref(false);
@@ -12,31 +12,43 @@ const selectedDataset = ref<NcDataset | null>(null);
 const datasetAttrs = ref<NcAttrInfo[]>([]);
 const fileAttrs = ref<NcAttrInfo[]>([]);
 const datasetData = ref<any>(null);
+const showProductTypeModal = ref(false);
+const selectedProductType = ref<DsProCateInfo | null>(null);
 
-// 处理拖拽进入
+// 拖拽计数器，用于处理子元素拖拽事件
+let dragCounter = 0;
+
+// 处理拖拽进入 - 全局
 const handleDragEnter = (e: DragEvent) => {
   e.preventDefault();
   e.stopPropagation();
-  isDragging.value = true;
+  dragCounter++;
+  if (e.dataTransfer?.types.includes('Files')) {
+    isDragging.value = true;
+  }
 };
 
-// 处理拖拽悬停
+// 处理拖拽悬停 - 全局
 const handleDragOver = (e: DragEvent) => {
   e.preventDefault();
   e.stopPropagation();
 };
 
-// 处理拖拽离开
+// 处理拖拽离开 - 全局
 const handleDragLeave = (e: DragEvent) => {
   e.preventDefault();
   e.stopPropagation();
-  isDragging.value = false;
+  dragCounter--;
+  if (dragCounter === 0) {
+    isDragging.value = false;
+  }
 };
 
-// 处理文件放置
+// 处理文件放置 - 全局
 const handleDrop = async (e: DragEvent) => {
   e.preventDefault();
   e.stopPropagation();
+  dragCounter = 0;
   isDragging.value = false;
 
   const files = e.dataTransfer?.files;
@@ -50,6 +62,22 @@ const handleDrop = async (e: DragEvent) => {
 
   await parseFile(file);
 };
+
+// 绑定全局拖拽事件
+onMounted(() => {
+  document.addEventListener('dragenter', handleDragEnter);
+  document.addEventListener('dragover', handleDragOver);
+  document.addEventListener('dragleave', handleDragLeave);
+  document.addEventListener('drop', handleDrop);
+});
+
+onUnmounted(() => {
+  document.removeEventListener('dragenter', handleDragEnter);
+  document.removeEventListener('dragover', handleDragOver);
+  document.removeEventListener('dragleave', handleDragLeave);
+  document.removeEventListener('drop', handleDrop);
+  h5Pro.cleanUp();
+});
 
 // 处理文件选择
 const handleFileSelect = async (e: Event) => {
@@ -113,6 +141,18 @@ const selectDataset = (ds: NcDataset) => {
   }
 };
 
+// 打开产品类型弹窗
+const openProductTypeModal = (cate: DsProCateInfo) => {
+  selectedProductType.value = cate;
+  showProductTypeModal.value = true;
+};
+
+// 关闭产品类型弹窗
+const closeProductTypeModal = () => {
+  showProductTypeModal.value = false;
+  selectedProductType.value = null;
+};
+
 // 格式化数值显示
 const formatValue = (val: any): string => {
   if (val === null || val === undefined) return 'N/A';
@@ -138,31 +178,28 @@ const formatDataPreview = (data: any): string => {
   }
   return String(data);
 };
-
-onUnmounted(() => {
-  h5Pro.cleanUp();
-});
 </script>
 
 <template>
   <div class="nc-viewer">
     <h1>NC 文件查看器</h1>
 
+    <!-- 全局拖拽遮罩 -->
+    <div v-if="isDragging" class="drag-overlay">
+      <div class="drag-overlay-content">
+        <div class="drop-icon">📁</div>
+        <p>释放以上传文件</p>
+      </div>
+    </div>
+
     <!-- 拖拽区域 -->
-    <div
-      class="drop-zone"
-      :class="{ dragging: isDragging, loading: isLoading }"
-      @dragenter="handleDragEnter"
-      @dragover="handleDragOver"
-      @dragleave="handleDragLeave"
-      @drop="handleDrop"
-    >
+    <div class="drop-zone" :class="{ loading: isLoading }">
       <div v-if="isLoading" class="loading-text">
         正在解析文件...
       </div>
       <div v-else class="drop-content">
         <div class="drop-icon">📁</div>
-        <p>拖拽 NC/HDF5 文件到此处</p>
+        <p>拖拽 NC/HDF5 文件到页面任意位置</p>
         <p class="sub-text">或</p>
         <label class="file-input-label">
           <input
@@ -228,6 +265,26 @@ onUnmounted(() => {
       </div>
     </div>
 
+    <!-- 产品类型列表 -->
+    <div v-if="fileInfo && fileInfo.dsProCates.length > 0" class="product-types-section">
+      <h2>🏷️ 产品类型 ({{ fileInfo.dsProCates.length }} 种)</h2>
+      <div class="product-types-grid">
+        <div
+          v-for="cate in fileInfo.dsProCates"
+          :key="cate.label"
+          class="product-type-card"
+          @click="openProductTypeModal(cate)"
+        >
+          <div class="product-type-name">{{ cate.label }}</div>
+          <div class="product-type-info">
+            <span class="product-id">ID: {{ cate.pid }}</span>
+            <span class="dataset-count">{{ cate.options.length }} 个数据集</span>
+          </div>
+          <div class="view-details">点击查看详情 →</div>
+        </div>
+      </div>
+    </div>
+
     <!-- 数据集列表 -->
     <div v-if="fileInfo && fileInfo.dsProCates.length > 0" class="datasets-section">
       <h2>📊 数据集列表</h2>
@@ -237,7 +294,10 @@ onUnmounted(() => {
           :key="cate.label"
           class="dataset-category"
         >
-          <h3>{{ cate.label }} (产品ID: {{ cate.pid }})</h3>
+          <div class="category-header">
+            <h3>{{ cate.label }} (产品ID: {{ cate.pid }})</h3>
+            <button class="view-type-btn" @click="openProductTypeModal(cate)">查看产品类型</button>
+          </div>
           <div class="dataset-list">
             <div
               v-for="ds in cate.options"
@@ -254,6 +314,67 @@ onUnmounted(() => {
                 <span v-if="ds.isDefault" class="default-badge">默认</span>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 产品类型详情弹窗 -->
+    <div v-if="showProductTypeModal && selectedProductType" class="modal-overlay" @click="closeProductTypeModal">
+      <div class="modal-content" @click.stop>
+        <div class="modal-header">
+          <h2>🏷️ 产品类型详情</h2>
+          <button class="close-btn" @click="closeProductTypeModal">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="product-type-detail">
+            <div class="detail-row">
+              <span class="detail-label">产品名称:</span>
+              <span class="detail-value">{{ selectedProductType.label }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="detail-label">产品ID:</span>
+              <span class="detail-value product-id-tag">{{ selectedProductType.pid }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="detail-label">数据集数量:</span>
+              <span class="detail-value">{{ selectedProductType.options.length }} 个</span>
+            </div>
+          </div>
+
+          <h3 class="subsection-title">包含的数据集</h3>
+          <div class="dataset-table-container">
+            <table class="dataset-table">
+              <thead>
+                <tr>
+                  <th>名称</th>
+                  <th>长名称</th>
+                  <th>数据类型</th>
+                  <th>维度</th>
+                  <th>形状</th>
+                  <th>单位</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="ds in selectedProductType.options" :key="ds.name" :class="{ 'default-row': ds.isDefault }">
+                  <td class="name-cell">{{ ds.name }}</td>
+                  <td>{{ ds.long_name }}</td>
+                  <td><span class="type-badge">{{ ds.dataType }}</span></td>
+                  <td>{{ ds.dimCnt }}</td>
+                  <td>[{{ ds.shape.join(', ') }}]</td>
+                  <td>{{ ds.units || '-' }}</td>
+                  <td>
+                    <button class="view-btn" @click="selectDataset(ds); closeProductTypeModal()">查看</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div v-if="selectedProductType.options.some(ds => ds.isDefault)" class="default-note">
+            <span class="note-icon">⭐</span>
+            <span>标记为默认的数据集是该产品类型的主要数据集</span>
           </div>
         </div>
       </div>
@@ -401,6 +522,42 @@ h3 {
   margin-top: 20px;
 }
 
+/* 全局拖拽遮罩 */
+.drag-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(66, 184, 131, 0.9);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: fadeIn 0.2s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.drag-overlay-content {
+  text-align: center;
+  color: white;
+}
+
+.drag-overlay-content .drop-icon {
+  font-size: 80px;
+  margin-bottom: 20px;
+}
+
+.drag-overlay-content p {
+  font-size: 24px;
+  font-weight: 600;
+  margin: 0;
+}
+
 /* 拖拽区域 */
 .drop-zone {
   border: 3px dashed #ccc;
@@ -412,9 +569,9 @@ h3 {
   cursor: pointer;
 }
 
-.drop-zone.dragging {
+.drop-zone:hover {
   border-color: #42b883;
-  background: #f0fff4;
+  background: #f5f5f5;
 }
 
 .drop-zone.loading {
@@ -498,6 +655,65 @@ h3 {
   word-break: break-all;
 }
 
+/* 产品类型部分 */
+.product-types-section {
+  margin-top: 30px;
+}
+
+.product-types-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 15px;
+  margin-top: 15px;
+}
+
+.product-type-card {
+  padding: 20px;
+  background: white;
+  border: 2px solid #e0e0e0;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.product-type-card:hover {
+  border-color: #42b883;
+  box-shadow: 0 4px 12px rgba(66, 184, 131, 0.2);
+  transform: translateY(-2px);
+}
+
+.product-type-name {
+  font-size: 18px;
+  font-weight: 600;
+  color: #333;
+  margin-bottom: 10px;
+}
+
+.product-type-info {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.product-id {
+  background: #42b883;
+  color: white;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.dataset-count {
+  color: #666;
+  font-size: 13px;
+}
+
+.view-details {
+  color: #42b883;
+  font-size: 13px;
+  font-weight: 500;
+}
+
 /* 数据集部分 */
 .datasets-section {
   margin-top: 30px;
@@ -510,10 +726,32 @@ h3 {
   border-radius: 8px;
 }
 
-.dataset-category h3 {
-  margin-top: 0;
+.category-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.category-header h3 {
+  margin: 0;
   color: #42b883;
   font-size: 16px;
+}
+
+.view-type-btn {
+  padding: 6px 12px;
+  background: #42b883;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.view-type-btn:hover {
+  background: #3aa876;
 }
 
 .dataset-list {
@@ -624,5 +862,211 @@ h3 {
 /* 文件属性部分 */
 .file-attrs-section {
   margin-top: 30px;
+}
+
+/* 弹窗样式 */
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.6);
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: fadeIn 0.2s ease;
+}
+
+.modal-content {
+  background: white;
+  border-radius: 12px;
+  width: 100%;
+  max-width: 900px;
+  max-height: 85vh;
+  overflow: hidden;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+  animation: slideUp 0.3s ease;
+}
+
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px 24px;
+  border-bottom: 1px solid #e0e0e0;
+  background: #f9f9f9;
+}
+
+.modal-header h2 {
+  margin: 0;
+  font-size: 20px;
+  color: #333;
+  border: none;
+}
+
+.close-btn {
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: #e0e0e0;
+  border-radius: 50%;
+  font-size: 20px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+}
+
+.close-btn:hover {
+  background: #ff5252;
+  color: white;
+}
+
+.modal-body {
+  padding: 24px;
+  overflow-y: auto;
+  max-height: calc(85vh - 80px);
+}
+
+.product-type-detail {
+  background: #f5f5f5;
+  padding: 16px;
+  border-radius: 8px;
+  margin-bottom: 20px;
+}
+
+.detail-row {
+  display: flex;
+  padding: 8px 0;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.detail-row:last-child {
+  border-bottom: none;
+}
+
+.detail-label {
+  width: 120px;
+  font-weight: 600;
+  color: #666;
+}
+
+.detail-value {
+  flex: 1;
+  color: #333;
+}
+
+.product-id-tag {
+  background: #42b883;
+  color: white;
+  padding: 2px 10px;
+  border-radius: 4px;
+  font-weight: 600;
+  display: inline-block;
+}
+
+.subsection-title {
+  font-size: 16px;
+  color: #555;
+  margin: 20px 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid #e0e0e0;
+}
+
+.dataset-table-container {
+  overflow-x: auto;
+}
+
+.dataset-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.dataset-table th,
+.dataset-table td {
+  padding: 12px;
+  text-align: left;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.dataset-table th {
+  background: #f0f0f0;
+  font-weight: 600;
+  color: #555;
+  white-space: nowrap;
+}
+
+.dataset-table tr:hover {
+  background: #f9f9f9;
+}
+
+.dataset-table .default-row {
+  background: #f0fff4;
+}
+
+.dataset-table .default-row:hover {
+  background: #e0f7e9;
+}
+
+.name-cell {
+  font-weight: 600;
+  color: #333;
+}
+
+.type-badge {
+  background: #e3f2fd;
+  color: #1976d2;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.view-btn {
+  padding: 4px 12px;
+  background: #42b883;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.view-btn:hover {
+  background: #3aa876;
+}
+
+.default-note {
+  margin-top: 16px;
+  padding: 12px;
+  background: #fff9e6;
+  border: 1px solid #ffe082;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #f57c00;
+}
+
+.note-icon {
+  font-size: 16px;
 }
 </style>
