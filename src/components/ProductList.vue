@@ -32,12 +32,77 @@ const emit = defineEmits<{
 const searchKeyword = ref('');
 // 当前选中的项
 const selectedKey = ref<string>('');
-// 视图模式: 'cate' = 按产品分类, 'keys' = 按 _dsKeys 原始列表
-const viewMode = ref<'cate' | 'keys'>('keys');
 // 是否显示维度values的详情
 const showDimValues = ref<Record<string, boolean>>({});
 // 虚拟列表引用
 const scrollerRef = ref<InstanceType<typeof DynamicScroller> | null>(null);
+
+// 弹框相关
+const showDimModal = ref(false);
+const selectedDimForModal = ref<NcDimInfo | null>(null);
+
+// 打开维度详情弹框
+const openDimModal = (dim: NcDimInfo) => {
+  selectedDimForModal.value = dim;
+  showDimModal.value = true;
+};
+
+// 关闭维度详情弹框
+const closeDimModal = () => {
+  showDimModal.value = false;
+  selectedDimForModal.value = null;
+};
+
+// 获取维度类型描述
+const getDimTypeDesc = (dim: NcDimInfo): string => {
+  const typeMap: Record<number, string> = {
+    0: '时间 (Time)',
+    1: '距离 (Range)',
+    2: '层数/高度 (Layer/Height)',
+    3: '方位角 (Azimuth)',
+    4: '仰角 (Elevation)',
+  };
+  return typeMap[dim.id] || `维度 ${dim.id}`;
+};
+
+// 获取数据集的维度类型 (2D/3D)
+const getDatasetDimension = (ds: NcDataset): string => {
+  const dimCount = ds.shape?.length || 0;
+  if (dimCount === 2) return '2D';
+  if (dimCount === 3) return '3D';
+  return `${dimCount}D`;
+};
+
+// 获取数据集关联的维度信息
+const getDatasetDimensions = (ds: NcDataset): Array<{name: string; size: number; dim?: NcDimInfo}> => {
+  const dims: Array<{name: string; size: number; dim?: NcDimInfo}> = [];
+  
+  if (!ds.shape) return dims;
+  
+  // 根据 shape 获取维度信息
+  ds.shape.forEach((size, idx) => {
+    // 尝试从 dimVals 获取维度名称
+    let dimName = `Dim${idx}`;
+    let dimInfo: NcDimInfo | undefined;
+    
+    // 如果数据集有 coords，尝试查找对应的维度
+    if (ds.coords && ds.coords[idx] !== undefined) {
+      const coordId = ds.coords[idx];
+      dimInfo = props.varDimMap?.[coordId];
+      if (dimInfo) {
+        dimName = dimInfo.name;
+      }
+    }
+    
+    dims.push({
+      name: dimName,
+      size,
+      dim: dimInfo
+    });
+  });
+  
+  return dims;
+};
 
 // 根据 _varDimMap 查找维度信息（通过名称）
 const findDimByName = (name: string): NcDimInfo | null => {
@@ -111,18 +176,7 @@ const filteredDsKeys = computed(() => {
   });
 });
 
-// 过滤后的产品分类列表
-const filteredCates = computed(() => {
-  if (!props.fileInfo) return [];
-  if (!searchKeyword.value) return props.fileInfo.dsProCates;
-  
-  const keyword = searchKeyword.value.toLowerCase();
-  return props.fileInfo.dsProCates.filter(cate => 
-    cate.label.toLowerCase().includes(keyword) ||
-    cate.pid.toString().includes(keyword) ||
-    cate.options.some(ds => ds.name.toLowerCase().includes(keyword))
-  );
-});
+
 
 // 选择数据集
 const selectDataset = (ds: NcDataset) => {
@@ -178,13 +232,7 @@ const clearSearch = () => {
   searchKeyword.value = '';
 };
 
-// 切换视图模式
-const switchMode = (mode: 'cate' | 'keys') => {
-  viewMode.value = mode;
-  // 清空选中状态
-  selectedKey.value = '';
-  showDimValues.value = {};
-};
+
 
 // 获取类型标签
 const getTypeLabel = (type: string): string => {
@@ -213,24 +261,6 @@ const getTypeClass = (type: string): string => {
   <div class="product-list">
     <h2>📦 产品列表</h2>
     
-    <!-- 视图模式切换 -->
-    <div class="view-mode-tabs">
-      <button 
-        class="mode-btn" 
-        :class="{ active: viewMode === 'keys' }"
-        @click="switchMode('keys')"
-      >
-        按 _dsKeys ({{ dsKeys?.length || 0 }})
-      </button>
-      <button 
-        class="mode-btn" 
-        :class="{ active: viewMode === 'cate' }"
-        @click="switchMode('cate')"
-      >
-        按产品分类
-      </button>
-    </div>
-    
     <!-- 搜索栏 -->
     <div class="search-bar">
       <input
@@ -243,33 +273,23 @@ const getTypeClass = (type: string): string => {
     </div>
 
     <!-- 统计信息 -->
-    <div v-if="dsKeys || fileInfo" class="stats-info">
-      <template v-if="viewMode === 'keys' && dsKeys">
-        <span class="stat-item">
-          <strong>{{ dsKeys.length }}</strong> 个 _dsKeys
-        </span>
-        <span class="stat-item">
-          <strong>{{ Object.keys(varMap || {}).length }}</strong> 个数据集
-        </span>
-        <span class="stat-item">
-          <strong>{{ Object.keys(varDimMap || {}).length }}</strong> 个维度
-        </span>
-        <span v-if="filteredDsKeys.length !== dsKeys.length" class="stat-item filter-info">
-          显示 {{ filteredDsKeys.length }} 个
-        </span>
-      </template>
-      <template v-if="viewMode === 'cate' && fileInfo">
-        <span class="stat-item">
-          <strong>{{ fileInfo.dsProCates.length }}</strong> 种产品类型
-        </span>
-        <span class="stat-item">
-          <strong>{{ fileInfo.info.dsCount }}</strong> 个数据集
-        </span>
-      </template>
+    <div v-if="dsKeys" class="stats-info">
+      <span class="stat-item">
+        <strong>{{ dsKeys.length }}</strong> 个 _dsKeys
+      </span>
+      <span class="stat-item">
+        <strong>{{ Object.keys(varMap || {}).length }}</strong> 个数据集
+      </span>
+      <span class="stat-item">
+        <strong>{{ Object.keys(varDimMap || {}).length }}</strong> 个维度
+      </span>
+      <span v-if="filteredDsKeys.length !== dsKeys.length" class="stat-item filter-info">
+        显示 {{ filteredDsKeys.length }} 个
+      </span>
     </div>
 
-    <!-- ===== 按 _dsKeys 视图（虚拟列表） ===== -->
-    <div v-if="viewMode === 'keys'" class="dskeys-view">
+    <!-- _dsKeys 列表（虚拟列表） -->
+    <div class="dskeys-view">
       <div v-if="dsKeys && dsKeys.length > 0" class="dskeys-section">
         <!-- 虚拟滚动列表 -->
         <DynamicScroller
@@ -312,6 +332,7 @@ const getTypeClass = (type: string): string => {
                   <template v-if="item.ds">
                     <span v-if="item.ds.isDefault" class="badge default">默认</span>
                     <span class="badge pid">PID:{{ item.ds.product_id }}</span>
+                    <span class="badge dim-type">{{ getDatasetDimension(item.ds) }}</span>
                   </template>
                   
                   <!-- 维度标签 -->
@@ -340,6 +361,21 @@ const getTypeClass = (type: string): string => {
                     <span class="detail-label">形状:</span>
                     <span class="detail-value shape">[{{ item.ds.shape.join(', ') }}]</span>
                   </div>
+                  <!-- 维度详情 -->
+                  <div class="detail-row dim-list">
+                    <span class="detail-label">维度:</span>
+                    <div class="dim-tags">
+                      <span 
+                        v-for="(dim, idx) in getDatasetDimensions(item.ds)" 
+                        :key="idx"
+                        class="dim-tag"
+                        :class="{ 'has-dim': dim.dim }"
+                        :title="dim.dim ? `${dim.dim.long_name} (${dim.size})` : `大小: ${dim.size}`"
+                      >
+                        {{ dim.name }}:{{ dim.size }}
+                      </span>
+                    </div>
+                  </div>
                   <div class="detail-row">
                     <span class="detail-label">单位:</span>
                     <span class="detail-value">{{ item.ds.units || 'N/A' }}</span>
@@ -351,6 +387,13 @@ const getTypeClass = (type: string): string => {
                   <div class="detail-row">
                     <span class="detail-label">长名称:</span>
                     <span class="detail-value">{{ item.dim.long_name }}</span>
+                    <button 
+                      class="view-table-btn"
+                      @click.stop="openDimModal(item.dim)"
+                      title="以表格形式查看所有数据"
+                    >
+                      📋 查看表格
+                    </button>
                   </div>
                   <div class="detail-row">
                     <span class="detail-label">单位:</span>
@@ -422,86 +465,63 @@ const getTypeClass = (type: string): string => {
       </div>
     </div>
 
-    <!-- ===== 按产品分类视图 ===== -->
-    <div v-else-if="viewMode === 'cate'" class="cate-view">
-      <div v-if="fileInfo && filteredCates.length > 0" class="cate-list">
-        <div
-          v-for="cate in filteredCates"
-          :key="cate.label"
-          class="cate-section"
-        >
-          <div class="cate-header">
-            <div class="cate-title">
-              <span class="cate-name">{{ cate.label }}</span>
-              <span class="cate-pid">ID: {{ cate.pid }}</span>
-            </div>
-            <span class="cate-count">{{ cate.options.length }} 个数据集</span>
-          </div>
-          
-          <div class="datasets-grid">
-            <div
-              v-for="ds in cate.options"
-              :key="ds.name"
-              class="dataset-card"
-              :class="{ 
-                active: selectedKey === ds.name,
-                'is-default': ds.isDefault 
-              }"
-              @click="selectDataset(ds)"
-            >
-              <div class="card-header">
-                <span class="ds-name">{{ ds.name }}</span>
-                <span class="ds-type-badge" :class="getDatasetTypeClass(ds.dataset_type)">
-                  {{ ds.dataset_type }}
-                </span>
-                <span v-if="ds.isDefault" class="default-tag">默认</span>
-              </div>
-              
-              <div class="card-body">
-                <div class="info-row">
-                  <span class="info-label">长名称:</span>
-                  <span class="info-value" :title="ds.long_name">{{ ds.long_name }}</span>
-                </div>
-                <div class="info-row">
-                  <span class="info-label">数据类型:</span>
-                  <span class="info-value">{{ ds.dataType }}</span>
-                </div>
-                <div class="info-row">
-                  <span class="info-label">形状:</span>
-                  <span class="info-value shape-value">[{{ ds.shape.join(', ') }}]</span>
-                </div>
-                <div class="info-row">
-                  <span class="info-label">单位:</span>
-                  <span class="info-value">{{ ds.units || 'N/A' }}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 搜索无结果提示 -->
-      <div v-else-if="fileInfo && fileInfo.dsProCates.length > 0 && filteredCates.length === 0" class="no-data">
-        <p>没有找到匹配的产品</p>
-        <p class="sub-hint">请尝试其他搜索关键词</p>
-      </div>
-
-      <!-- 无产品数据提示 -->
-      <div v-else-if="fileInfo && fileInfo.dsProCates.length === 0" class="no-data">
-        <p>暂无产品数据</p>
-        <p class="sub-hint">当前文件没有可显示的产品分类</p>
-      </div>
-    </div>
-
     <!-- 未加载文件提示 -->
     <div v-if="!fileInfo && !dsKeys" class="no-file">
       <p>📂 请先加载 NC/HDF5 文件</p>
       <p class="sub-hint">拖拽文件到页面或点击选择文件</p>
     </div>
     
-    <!-- 加载中提示（有fileInfo但无dsKeys，可能是旧数据） -->
-    <div v-else-if="fileInfo && (!dsKeys || dsKeys.length === 0) && viewMode === 'keys'" class="no-data">
+    <!-- 加载中提示 -->
+    <div v-else-if="fileInfo && (!dsKeys || dsKeys.length === 0)" class="no-data">
       <p>⏳ 数据加载中...</p>
+    </div>
+
+    <!-- 维度数据表格弹框 -->
+    <div v-if="showDimModal && selectedDimForModal" class="modal-overlay" @click="closeDimModal">
+      <div class="modal-content" @click.stop>
+        <div class="modal-header">
+          <div class="modal-title">
+            <h3>📋 {{ selectedDimForModal.long_name || selectedDimForModal.name }}</h3>
+            <span class="dim-type">{{ getDimTypeDesc(selectedDimForModal) }}</span>
+          </div>
+          <button class="close-btn" @click="closeDimModal">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="dim-info">
+            <span class="info-item">名称: {{ selectedDimForModal.name }}</span>
+            <span class="info-item">单位: {{ selectedDimForModal.units || 'N/A' }}</span>
+            <span class="info-item">数据量: {{ selectedDimForModal.values?.length || 0 }} 个</span>
+          </div>
+          
+          <!-- 表格形式展示数据 -->
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th class="col-index">索引</th>
+                  <th class="col-value">Value</th>
+                  <th v-if="selectedDimForModal.id === 2" class="col-desc">说明</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr 
+                  v-for="(val, idx) in selectedDimForModal.values" 
+                  :key="idx"
+                  :class="{ 'highlight': selectedDimForModal.id === 2 && (idx === 0 || idx === selectedDimForModal.values.length - 1) }"
+                >
+                  <td class="col-index">{{ idx }}</td>
+                  <td class="col-value">{{ formatValue(val) }}</td>
+                  <td v-if="selectedDimForModal.id === 2" class="col-desc">
+                    <span v-if="idx === 0" class="tag first">底层</span>
+                    <span v-else-if="idx === selectedDimForModal.values.length - 1" class="tag last">顶层</span>
+                    <span v-else class="tag">第 {{ idx + 1 }} 层</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -509,8 +529,8 @@ const getTypeClass = (type: string): string => {
 <style scoped>
 .product-list {
   background: white;
-  border-radius: 12px;
-  padding: 16px;
+  border-radius: 8px;
+  padding: 12px 16px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
   display: flex;
   flex-direction: column;
@@ -526,40 +546,6 @@ const getTypeClass = (type: string): string => {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-}
-
-/* 视图模式切换 */
-.view-mode-tabs {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 12px;
-  padding: 3px;
-  background: #f5f5f5;
-  border-radius: 6px;
-  flex-shrink: 0;
-}
-
-.mode-btn {
-  flex: 1;
-  padding: 8px 12px;
-  background: transparent;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 13px;
-  color: #666;
-  transition: all 0.2s;
-}
-
-.mode-btn:hover {
-  background: rgba(255, 255, 255, 0.5);
-}
-
-.mode-btn.active {
-  background: white;
-  color: #42b883;
-  font-weight: 600;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
 }
 
 /* 搜索栏 */
@@ -770,6 +756,12 @@ const getTypeClass = (type: string): string => {
   color: #666;
 }
 
+.badge.dim-type {
+  background: #2196f3;
+  color: white;
+  font-weight: 600;
+}
+
 /* 详情区域 */
 .dskey-detail {
   padding: 12px 16px 16px 58px;
@@ -917,170 +909,42 @@ const getTypeClass = (type: string): string => {
   white-space: nowrap;
 }
 
-/* ===== 按产品分类样式 ===== */
-.cate-view {
-  flex: 1;
-  overflow-y: auto;
-  min-height: 0;
-}
-
-.cate-list {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  animation: fadeIn 0.3s ease;
-}
-
-.cate-section {
-  border: 1px solid #e0e0e0;
-  border-radius: 8px;
-  overflow: hidden;
-}
-
-.cate-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 16px;
-  background: linear-gradient(135deg, #42b883 0%, #3aa876 100%);
-  color: white;
-}
-
-.cate-title {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.cate-name {
-  font-weight: 600;
-  font-size: 16px;
-}
-
-.cate-pid {
-  font-size: 12px;
-  background: rgba(255, 255, 255, 0.2);
-  padding: 2px 10px;
-  border-radius: 12px;
-}
-
-.cate-count {
-  font-size: 13px;
-  opacity: 0.9;
-}
-
-.datasets-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 12px;
-  padding: 12px;
-  background: #fafafa;
-}
-
-.dataset-card {
-  background: white;
-  border: 1px solid #e0e0e0;
-  border-radius: 8px;
-  padding: 12px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.dataset-card:hover {
-  border-color: #42b883;
-  box-shadow: 0 4px 12px rgba(66, 184, 131, 0.15);
-  transform: translateY(-2px);
-}
-
-.dataset-card.active {
-  border-color: #42b883;
-  background: #f0fff4;
-}
-
-.dataset-card.is-default {
-  border-left: 4px solid #42b883;
-}
-
-.card-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 10px;
-  flex-wrap: wrap;
-}
-
-.ds-name {
-  font-weight: 600;
-  color: #333;
-  font-size: 13px;
-  word-break: break-all;
-}
-
-.ds-type-badge {
-  font-size: 10px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: #e0e0e0;
-  color: #666;
-}
-
-.type-radial {
-  background: #e3f2fd;
-  color: #1976d2;
-}
-
-.type-grid {
-  background: #e8f5e9;
-  color: #388e3c;
-}
-
-.type-json {
-  background: #fff3e0;
-  color: #f57c00;
-}
-
-.type-none {
-  background: #f5f5f5;
-  color: #9e9e9e;
-}
-
-.default-tag {
-  font-size: 10px;
-  padding: 2px 6px;
-  background: #42b883;
-  color: white;
-  border-radius: 4px;
-}
-
-.card-body {
-  margin-bottom: 0;
-}
-
-.info-row {
-  display: flex;
-  padding: 3px 0;
-  font-size: 12px;
-}
-
-.info-label {
-  color: #666;
-  min-width: 60px;
-}
-
-.info-value {
-  color: #333;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .shape-value {
   font-family: monospace;
   background: #f0f0f0;
   padding: 1px 4px;
   border-radius: 3px;
   font-size: 11px;
+}
+
+/* 维度标签列表 */
+.dim-list {
+  align-items: flex-start;
+}
+
+.dim-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1;
+}
+
+.dim-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  background: #f5f5f5;
+  border: 1px solid #e0e0e0;
+  border-radius: 4px;
+  font-size: 11px;
+  color: #666;
+  font-family: monospace;
+  cursor: help;
+}
+
+.dim-tag.has-dim {
+  background: #e3f2fd;
+  border-color: #2196f3;
+  color: #1976d2;
 }
 
 /* 无数据提示 */
@@ -1122,6 +986,209 @@ const getTypeClass = (type: string): string => {
 
 :deep(.vue-recycle-scroller__item-wrapper) {
   overflow-x: hidden;
+}
+
+/* ===== 维度数据表格弹框 ===== */
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.6);
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: fadeIn 0.2s ease;
+}
+
+.modal-content {
+  background: white;
+  border-radius: 12px;
+  width: 100%;
+  max-width: 600px;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+  animation: slideUp 0.3s ease;
+}
+
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px;
+  border-bottom: 1px solid #e0e0e0;
+  background: #f9f9f9;
+  border-radius: 12px 12px 0 0;
+}
+
+.modal-title {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.modal-title h3 {
+  margin: 0;
+  font-size: 16px;
+  color: #333;
+}
+
+.modal-title .dim-type {
+  font-size: 12px;
+  color: #42b883;
+  font-weight: 500;
+}
+
+.close-btn {
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: #e0e0e0;
+  border-radius: 50%;
+  font-size: 20px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #666;
+  transition: all 0.2s;
+}
+
+.close-btn:hover {
+  background: #ff5252;
+  color: white;
+}
+
+.modal-body {
+  padding: 20px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.dim-info {
+  display: flex;
+  gap: 20px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  background: #f5f5f5;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #666;
+  flex-wrap: wrap;
+}
+
+.dim-info .info-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.table-container {
+  flex: 1;
+  overflow: auto;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  max-height: 400px;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.data-table th,
+.data-table td {
+  padding: 10px 16px;
+  text-align: left;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.data-table th {
+  background: #f8f9fa;
+  font-weight: 600;
+  color: #555;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.data-table tbody tr:hover {
+  background: #f5f5f5;
+}
+
+.data-table tbody tr.highlight {
+  background: #e8f5e9;
+}
+
+.col-index {
+  width: 80px;
+  color: #888;
+  font-family: monospace;
+}
+
+.col-value {
+  flex: 1;
+  font-family: monospace;
+  color: #333;
+}
+
+.col-desc {
+  width: 100px;
+}
+
+.tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  background: #e0e0e0;
+  color: #666;
+}
+
+.tag.first {
+  background: #42b883;
+  color: white;
+}
+
+.tag.last {
+  background: #ff9800;
+  color: white;
+}
+
+/* 查看表格按钮 */
+.view-table-btn {
+  margin-left: auto;
+  padding: 4px 12px;
+  background: transparent;
+  border: 1px solid #42b883;
+  color: #42b883;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.view-table-btn:hover {
+  background: #42b883;
+  color: white;
 }
 
 :deep(.vue-recycle-scroller.direction-vertical) {

@@ -457,33 +457,32 @@ html, body {
 }
 
 /* 响应式 */
-@media (max-width: 1200px) {
+@media (max-width: 1024px) {
   .left-sidebar {
-    width: 50%;
-    min-width: 450px;
+    width: 60%;
   }
   .right-panel {
-    width: 50%;
+    width: 320px;
+    min-width: 280px;
   }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 768px) {
   .main-content {
     flex-direction: column;
+    gap: 8px;
+    padding: 8px;
   }
   
   .left-sidebar {
     width: 100%;
-    max-width: none;
-    min-width: auto;
-    height: 55%;
+    height: 60%;
   }
   
   .right-panel {
     width: 100%;
     max-width: none;
-    min-width: auto;
-    height: 45%;
+    height: 40%;
   }
 }
 </style>
