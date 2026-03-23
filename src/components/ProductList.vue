@@ -376,14 +376,14 @@ const getTypeClass = (type: string): string => {
                   </div>
                   
                   <!-- 完整 values 表格（虚拟列表） -->
-                  <div v-if="showDimValues[item.key]" class="values-full">
+                  <div v-if="showDimValues[item.key] && item.dim.values" class="values-full">
                     <div class="values-table-header">
                       <span class="header-cell idx">索引</span>
-                      <span class="header-cell val">Value</span>
+                      <span class="header-cell val">Value ({{ item.dim.values.length }} 个)</span>
                     </div>
                     <RecycleScroller
                       class="values-scroller"
-                      :items="item.dim.values.map((v, i) => ({ id: i, value: v, index: i }))"
+                      :items="Array.from(item.dim.values).map((v, i) => ({ id: i, value: v, index: i }))"
                       :item-size="32"
                       key-field="id"
                       v-slot="{ item: valItem }"
@@ -510,18 +510,18 @@ const getTypeClass = (type: string): string => {
 .product-list {
   background: white;
   border-radius: 12px;
-  padding: 20px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  padding: 16px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
   display: flex;
   flex-direction: column;
-  flex: 1;
-  min-height: 500px;
+  height: 100%;
+  overflow: hidden;
 }
 
 .product-list h2 {
-  margin: 0 0 16px;
+  margin: 0 0 12px;
   color: #333;
-  font-size: 18px;
+  font-size: 16px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -531,22 +531,22 @@ const getTypeClass = (type: string): string => {
 /* 视图模式切换 */
 .view-mode-tabs {
   display: flex;
-  gap: 8px;
-  margin-bottom: 16px;
-  padding: 4px;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 3px;
   background: #f5f5f5;
-  border-radius: 8px;
+  border-radius: 6px;
   flex-shrink: 0;
 }
 
 .mode-btn {
   flex: 1;
-  padding: 10px 16px;
+  padding: 8px 12px;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: 4px;
   cursor: pointer;
-  font-size: 14px;
+  font-size: 13px;
   color: #666;
   transition: all 0.2s;
 }
@@ -565,16 +565,16 @@ const getTypeClass = (type: string): string => {
 /* 搜索栏 */
 .search-bar {
   position: relative;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
   flex-shrink: 0;
 }
 
 .search-input {
   width: 100%;
-  padding: 12px 40px 12px 16px;
-  border: 2px solid #e0e0e0;
-  border-radius: 8px;
-  font-size: 14px;
+  padding: 10px 36px 10px 12px;
+  border: 1px solid #e0e0e0;
+  border-radius: 6px;
+  font-size: 13px;
   transition: border-color 0.2s;
   box-sizing: border-box;
 }
@@ -613,24 +613,24 @@ const getTypeClass = (type: string): string => {
 .stats-info {
   display: flex;
   align-items: center;
-  gap: 20px;
-  margin-bottom: 16px;
-  padding: 12px 16px;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
   background: #f8f9fa;
-  border-radius: 8px;
+  border-radius: 6px;
   flex-wrap: wrap;
   flex-shrink: 0;
 }
 
 .stat-item {
   color: #666;
-  font-size: 14px;
+  font-size: 12px;
 }
 
 .stat-item strong {
   color: #42b883;
-  font-size: 18px;
-  margin-right: 4px;
+  font-size: 14px;
+  margin-right: 2px;
 }
 
 .stat-item.filter-info {
@@ -644,12 +644,12 @@ const getTypeClass = (type: string): string => {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  height: 100%;
+  overflow: hidden;
 }
 
 .dskeys-section {
   flex: 1;
-  min-height: 400px;
+  min-height: 0;
   border: 1px solid #e0e0e0;
   border-radius: 8px;
   overflow: hidden;
@@ -859,6 +859,7 @@ const getTypeClass = (type: string): string => {
   background: white;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .values-table-header {
@@ -877,6 +878,10 @@ const getTypeClass = (type: string): string => {
   overflow-y: auto;
 }
 
+.values-scroller :deep(.vue-recycle-scroller__item-wrapper) {
+  overflow-x: hidden;
+}
+
 .values-table-row {
   display: flex;
   padding: 0 12px;
@@ -884,6 +889,7 @@ const getTypeClass = (type: string): string => {
   align-items: center;
   font-size: 12px;
   border-bottom: 1px solid #f0f0f0;
+  box-sizing: border-box;
 }
 
 .values-table-row:hover {
@@ -892,7 +898,7 @@ const getTypeClass = (type: string): string => {
 
 .header-cell,
 .row-cell {
-  font-family: monospace;
+  font-family: 'Consolas', 'Monaco', monospace;
 }
 
 .header-cell.idx,
@@ -906,13 +912,16 @@ const getTypeClass = (type: string): string => {
 .row-cell.val {
   flex: 1;
   color: #333;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ===== 按产品分类样式 ===== */
 .cate-view {
   flex: 1;
   overflow-y: auto;
-  min-height: 400px;
+  min-height: 0;
 }
 
 .cate-list {
@@ -924,7 +933,7 @@ const getTypeClass = (type: string): string => {
 
 .cate-section {
   border: 1px solid #e0e0e0;
-  border-radius: 10px;
+  border-radius: 8px;
   overflow: hidden;
 }
 
@@ -932,7 +941,7 @@ const getTypeClass = (type: string): string => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 14px 18px;
+  padding: 12px 16px;
   background: linear-gradient(135deg, #42b883 0%, #3aa876 100%);
   color: white;
 }
@@ -962,17 +971,17 @@ const getTypeClass = (type: string): string => {
 
 .datasets-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 16px;
-  padding: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+  padding: 12px;
   background: #fafafa;
 }
 
 .dataset-card {
   background: white;
-  border: 2px solid #e0e0e0;
-  border-radius: 10px;
-  padding: 14px;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  padding: 12px;
   cursor: pointer;
   transition: all 0.2s;
 }
