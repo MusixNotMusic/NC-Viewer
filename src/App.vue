@@ -202,6 +202,7 @@ onUnmounted(() => {
           :dsKeys="dsKeys"
           :varMap="varMap"
           :varDimMap="varDimMap"
+          :getDatasetData="h5Pro.getData.bind(h5Pro)"
           @selectDataset="handleSelectDataset"
           @selectDim="handleSelectDim"
         />

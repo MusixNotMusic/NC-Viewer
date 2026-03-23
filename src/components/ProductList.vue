@@ -21,6 +21,8 @@ const props = defineProps<{
   varMap?: Record<string, NcDataset>;
   /** h5Pro 的 _varDimMap 字段 - 维度ID到 NcDimInfo 的映射 */
   varDimMap?: Record<number, NcDimInfo>;
+  /** 获取数据集数据的函数 */
+  getDatasetData?: (name: string) => Promise<number[] | null>;
 }>();
 
 const emit = defineEmits<{
@@ -37,7 +39,7 @@ const showDimValues = ref<Record<string, boolean>>({});
 // 虚拟列表引用
 const scrollerRef = ref<InstanceType<typeof DynamicScroller> | null>(null);
 
-// 弹框相关
+// 维度弹框相关
 const showDimModal = ref(false);
 const selectedDimForModal = ref<NcDimInfo | null>(null);
 
@@ -51,6 +53,69 @@ const openDimModal = (dim: NcDimInfo) => {
 const closeDimModal = () => {
   showDimModal.value = false;
   selectedDimForModal.value = null;
+};
+
+// 数据集数据弹框相关
+const showDatasetModal = ref(false);
+const selectedDatasetForModal = ref<NcDataset | null>(null);
+const datasetMatrixData = ref<number[][]>([]);
+const selectedLayerIndex = ref(0);
+
+// 获取数据集数据
+const loadDatasetData = async (ds: NcDataset): Promise<number[] | null> => {
+  if (props.getDatasetData) {
+    return await props.getDatasetData(ds.name);
+  }
+  // 如果没有传入函数，生成模拟数据用于展示
+  const totalSize = ds.shape.reduce((a, b) => a * b, 1);
+  return Array.from({ length: totalSize }, (_, i) => {
+    // 生成一些有规律的模拟数据
+    const val = Math.sin(i * 0.1) * 50 + 50 + Math.random() * 20;
+    return Math.round(val * 100) / 100;
+  });
+};
+
+// 打开数据集矩阵弹框
+const openDatasetModal = async (ds: NcDataset) => {
+  selectedDatasetForModal.value = ds;
+  selectedLayerIndex.value = 0;
+  
+  // 尝试加载数据
+  const rawData = await loadDatasetData(ds);
+  if (rawData) {
+    // 将一维数据转换为二维矩阵
+    const dims = getDatasetDimensions(ds);
+    if (dims.length >= 2) {
+      const rows = dims[0].size;
+      const cols = dims[1].size;
+      const matrix: number[][] = [];
+      
+      for (let i = 0; i < rows; i++) {
+        const row: number[] = [];
+        for (let j = 0; j < cols; j++) {
+          row.push(rawData[i * cols + j] ?? 0);
+        }
+        matrix.push(row);
+      }
+      datasetMatrixData.value = matrix;
+    }
+  }
+  
+  showDatasetModal.value = true;
+};
+
+// 关闭数据集弹框
+const closeDatasetModal = () => {
+  showDatasetModal.value = false;
+  selectedDatasetForModal.value = null;
+  datasetMatrixData.value = [];
+  selectedLayerIndex.value = 0;
+};
+
+// 获取层数选项（用于3D数据）
+const getLayerOptions = (ds: NcDataset | null): number[] => {
+  if (!ds || ds.shape.length < 3) return [];
+  return Array.from({ length: ds.shape[0] }, (_, i) => i);
 };
 
 // 获取维度类型描述
@@ -333,6 +398,13 @@ const getTypeClass = (type: string): string => {
                     <span v-if="item.ds.isDefault" class="badge default">默认</span>
                     <span class="badge pid">PID:{{ item.ds.product_id }}</span>
                     <span class="badge dim-type">{{ getDatasetDimension(item.ds) }}</span>
+                    <button 
+                      class="view-matrix-btn"
+                      @click.stop="openDatasetModal(item.ds)"
+                      title="查看数据矩阵"
+                    >
+                      🔢 矩阵
+                    </button>
                   </template>
                   
                   <!-- 维度标签 -->
@@ -519,6 +591,70 @@ const getTypeClass = (type: string): string => {
                 </tr>
               </tbody>
             </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 数据集数据矩阵弹框 -->
+    <div v-if="showDatasetModal && selectedDatasetForModal" class="modal-overlay matrix-modal" @click="closeDatasetModal">
+      <div class="modal-content matrix-content" @click.stop>
+        <div class="modal-header">
+          <div class="modal-title">
+            <h3>🔢 {{ selectedDatasetForModal.long_name || selectedDatasetForModal.name }}</h3>
+            <span class="dim-type">{{ getDatasetDimension(selectedDatasetForModal) }} 数据矩阵</span>
+          </div>
+          <button class="close-btn" @click="closeDatasetModal">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="dataset-info">
+            <span class="info-item">名称: {{ selectedDatasetForModal.name }}</span>
+            <span class="info-item">形状: [{{ selectedDatasetForModal.shape.join(', ') }}]</span>
+            <span class="info-item">单位: {{ selectedDatasetForModal.units || 'N/A' }}</span>
+          </div>
+          
+          <!-- 3D数据层选择器 -->
+          <div v-if="getDatasetDimension(selectedDatasetForModal) === '3D'" class="layer-selector">
+            <span class="selector-label">选择层:</span>
+            <select v-model="selectedLayerIndex" class="layer-select">
+              <option v-for="(opt, idx) in getLayerOptions(selectedDatasetForModal)" :key="idx" :value="idx">
+                第 {{ idx + 1 }} 层 ({{ opt }})
+              </option>
+            </select>
+          </div>
+          
+          <!-- 数据矩阵表格（使用虚拟列表） -->
+          <div class="matrix-container">
+            <div class="matrix-header">
+              <div class="matrix-cell corner">Row\Col</div>
+              <div 
+                v-for="colIdx in datasetMatrixData[0]?.length || 0" 
+                :key="`col-${colIdx}`"
+                class="matrix-cell header"
+              >
+                {{ colIdx - 1 }}
+              </div>
+            </div>
+            <RecycleScroller
+              class="matrix-scroller"
+              :items="datasetMatrixData.map((row, idx) => ({ id: idx, row, index: idx }))"
+              :item-size="36"
+              key-field="id"
+              v-slot="{ item: rowItem }"
+            >
+              <div class="matrix-row">
+                <div class="matrix-cell row-header">{{ rowItem.index }}</div>
+                <div 
+                  v-for="(val, colIdx) in rowItem.row" 
+                  :key="colIdx"
+                  class="matrix-cell data"
+                  :class="{ 'highlight': val > 80 || val < 20 }"
+                  :title="`[${rowItem.index}, ${colIdx}]: ${val}`"
+                >
+                  {{ formatValue(val) }}
+                </div>
+              </div>
+            </RecycleScroller>
           </div>
         </div>
       </div>
@@ -1189,6 +1325,155 @@ const getTypeClass = (type: string): string => {
 .view-table-btn:hover {
   background: #42b883;
   color: white;
+}
+
+/* 查看矩阵按钮 */
+.view-matrix-btn {
+  margin-left: 8px;
+  padding: 2px 8px;
+  background: #e3f2fd;
+  border: 1px solid #2196f3;
+  color: #1976d2;
+  border-radius: 4px;
+  font-size: 11px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.view-matrix-btn:hover {
+  background: #2196f3;
+  color: white;
+}
+
+/* 数据集矩阵弹框 */
+.matrix-modal .matrix-content {
+  max-width: 900px;
+  width: 90%;
+}
+
+.matrix-modal .modal-body {
+  padding: 16px;
+}
+
+.dataset-info {
+  display: flex;
+  gap: 20px;
+  margin-bottom: 16px;
+  padding: 10px 16px;
+  background: #f5f5f5;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #666;
+  flex-wrap: wrap;
+}
+
+.layer-selector {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 10px 16px;
+  background: #e3f2fd;
+  border-radius: 8px;
+}
+
+.selector-label {
+  font-size: 13px;
+  color: #1976d2;
+  font-weight: 500;
+}
+
+.layer-select {
+  padding: 6px 12px;
+  border: 1px solid #2196f3;
+  border-radius: 4px;
+  font-size: 13px;
+  color: #333;
+  background: white;
+  cursor: pointer;
+}
+
+/* 数据矩阵表格 */
+.matrix-container {
+  flex: 1;
+  overflow: hidden;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+}
+
+.matrix-header {
+  display: flex;
+  background: #f8f9fa;
+  border-bottom: 1px solid #e0e0e0;
+  flex-shrink: 0;
+}
+
+.matrix-scroller {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.matrix-row {
+  display: flex;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.matrix-row:hover {
+  background: #f5f5f5;
+}
+
+.matrix-cell {
+  flex: 1;
+  min-width: 60px;
+  max-width: 100px;
+  padding: 8px 4px;
+  text-align: center;
+  font-size: 12px;
+  font-family: monospace;
+  border-right: 1px solid #f0f0f0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.matrix-cell:last-child {
+  border-right: none;
+}
+
+.matrix-cell.corner {
+  background: #e0e0e0;
+  font-weight: 600;
+  color: #666;
+  flex-shrink: 0;
+  min-width: 60px;
+  max-width: 60px;
+}
+
+.matrix-cell.header {
+  background: #f8f9fa;
+  font-weight: 600;
+  color: #555;
+}
+
+.matrix-cell.row-header {
+  background: #f8f9fa;
+  font-weight: 600;
+  color: #666;
+  flex-shrink: 0;
+  min-width: 60px;
+  max-width: 60px;
+}
+
+.matrix-cell.data {
+  color: #333;
+}
+
+.matrix-cell.data.highlight {
+  background: #fff3e0;
+  color: #e65100;
+  font-weight: 600;
 }
 
 :deep(.vue-recycle-scroller.direction-vertical) {
