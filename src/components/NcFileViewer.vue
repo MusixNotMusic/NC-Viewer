@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue';
 import { H5Pro } from '../utils/h5Process/h5Pro';
-import type { NcProInfoSimp, NcDataset, NcAttrInfo, DsProCateInfo } from '../utils/h5Process/types';
+import type { NcProInfoSimp, NcDataset, NcAttrInfo, DsProCateInfo, NcDimInfo } from '../utils/h5Process/types';
+
+const emit = defineEmits<{
+  (e: 'update:fileInfo', info: {
+    fileInfo: NcProInfoSimp | null;
+    dsKeys: string[];
+    varMap: Record<string, NcDataset>;
+    varDimMap: Record<number, NcDimInfo>;
+  }): void;
+}>()
 
 const h5Pro = new H5Pro();
 const isDragging = ref(false);
@@ -77,6 +86,7 @@ onUnmounted(() => {
   document.removeEventListener('dragleave', handleDragLeave);
   document.removeEventListener('drop', handleDrop);
   h5Pro.cleanUp();
+  emit('update:fileInfo', { fileInfo: null, dsKeys: [], varMap: {}, varDimMap: {} });
 });
 
 // 处理文件选择
@@ -106,18 +116,28 @@ const parseFile = async (file: File) => {
 
     if (!result.status) {
       errorMsg.value = result.msg || '解析失败';
+      emit('update:fileInfo', { fileInfo: null, dsKeys: [], varMap: {}, varDimMap: {} });
       return;
     }
 
     fileInfo.value = h5Pro.getInfo();
+    emit('update:fileInfo', {
+      fileInfo: fileInfo.value,
+      dsKeys: h5Pro._dsKeys || [],
+      varMap: h5Pro._varMap || {},
+      varDimMap: h5Pro._varDimMap || {}
+    });
 
     // 获取文件属性
     const fileAttrsResult = h5Pro.getFileAttrs();
     if (fileAttrsResult.status) {
       fileAttrs.value = fileAttrsResult.attrs;
     }
+
+    console.log('instance ==>', h5Pro);
   } catch (err: any) {
     errorMsg.value = err.message || '解析失败';
+    emit('update:fileInfo', { fileInfo: null, dsKeys: [], varMap: {}, varDimMap: {} });
     console.error(err);
   } finally {
     isLoading.value = false;

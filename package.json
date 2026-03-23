@@ -11,7 +11,8 @@
   "dependencies": {
     "@cdyw/file-name-parse": "^1.0.18",
     "@cdyw/h5wasm": "^0.8.6",
-    "vue": "^3.4.21"
+    "vue": "^3.4.21",
+    "vue-virtual-scroller": "^2.0.0-beta.8"
   },
   "devDependencies": {
     "@tsconfig/node22": "^22.0.2",
